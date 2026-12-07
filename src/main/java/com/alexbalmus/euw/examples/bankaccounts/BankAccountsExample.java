@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.alexbalmus.euw.examples.bankaccounts.entities.Account;
 import com.alexbalmus.euw.examples.bankaccounts.repositories.AccountsRepository;
-import com.alexbalmus.euw.examples.bankaccounts.usecases.moneytransfer.MultiroleMoneyTransferUseCase;
 import com.alexbalmus.euw.examples.bankaccounts.usecases.moneytransfer.MoneyTransferUseCase;
 
 
@@ -57,20 +56,20 @@ public class BankAccountsExample
         accountsRepository.save(source);
         System.out.println("Source account: " + source.getBalance());
 
-        var intermediary = new Account(0.0);
-        accountsRepository.save(intermediary);
-        System.out.println("Intermediary account: " + intermediary.getBalance());
+        var temp = new Account(0.0);
+        accountsRepository.save(temp);
+        System.out.println("Intermediary account: " + temp.getBalance());
 
         var destination = new Account(200.0);
         accountsRepository.save(destination);
         System.out.println("Destination account: " + destination.getBalance());
 
-        var multiroleMoneyTransferUseCase = new MultiroleMoneyTransferUseCase(source, destination, intermediary);
+        var multiroleMoneyTransferUseCase = new MoneyTransferUseCase(source, destination, temp);
 
         System.out.println("Transferring 50 from Source to Destination via Intermediary.");
         multiroleMoneyTransferUseCase.transferFromSourceToDestinationViaTemporary(50.0);
 
-        return Triple.of(source.getId(), intermediary.getId(), destination.getId());
+        return Triple.of(source.getId(), temp.getId(), destination.getId());
     }
 
     public void verifyAToBToCMoneyTransferOutcome(Long sourceId, Long intermediaryId, Long destinationId)

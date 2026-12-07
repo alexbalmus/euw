@@ -34,10 +34,9 @@ Measures taken to alleviate the issues related to using a wrapper (which are usu
 - it's just a wrapper, not a Decorator, i.e. there's no common interface for the entity and the wrapper to implement
 in order to avoid accidental (unwanted) use of Polymorphism
 - the intent is explicit: there's an ".unwrap()" method that returns a reference to the wrapped object when needed
-- each entity will be wrapped only once by a single "multirole wrapper" that will expose one of its capabilities (roles) 
-when required; this way the wrapper will also act as an object representative, i.e. there will always be this
-entity-wrapper correspondence for the lifetime of the use case execution, regardless of the different roles that 
-might be enabled for that wrapper in different installments of the same use case execution
+- each entity will be wrapped once by a single wrapper that implements its possible roles; the wrapper is initially
+  referenced through the generic `Role<E>` interface, and `assignRole()` is used to get a typed role when needed.
+  The same wrapper instance represents the entity when it plays different roles during a use case.
 
 Mental model for the multi-role wrapper:
 I like to think of the wrapper as some sort of vehicle, or another type of machine that encloses its subject;
@@ -59,16 +58,15 @@ public interface Role<E>
 }
 ```
 
-This interface will be extended by various "role" interfaces with default methods that contribute behavior.
-
-Then we have another interface that extends the first; this will be implemented by the multirole wrapper objects and
-has a convenient assignRole() method that performs the type casting to the specific role (a Role subtype):
-
-[Multirole](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/common/Multirole.java):
+`Role` is extended by role interfaces with default methods that contribute behavior. It also provides
+`assignRole()`, which casts the wrapper to the requested role and reports an invalid role assignment with an
+`IllegalStateException`:
 
 ```java
-public interface Multirole<E> extends Role<E>
+public interface Role<E>
 {
+    E unwrap();
+
     default <R extends Role<E>> R assignRole(final Class<R> roleType)
     {
         try
@@ -84,64 +82,33 @@ public interface Multirole<E> extends Role<E>
 ```
 
 In the provided example, [Account](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/entities/Account.java)
-is a simple JPA entity which will play different roles (with the help of a "multi-role" wrapper).
+is a simple JPA entity which will play different roles with the help of an account wrapper.
 
 Disclaimer: this example is solely for the purpose of showcasing EUW in a simple way and therefore it should not be viewed as a reference implementation for an actual banking system.
 
-Actual roles might look something like this (notice how the .unwrap() method is used to get access to the underlying object):
+The `Account_Source` and `Account_Destination` role interfaces are defined alongside `Account_Multirole` in
+[`Account_Multirole.java`](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/Account_Multirole.java).
+They use `.unwrap()` to access the underlying entity:
 
-[Account_Source](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/Account_Source.java):
-
-```java
-interface Account_Source extends Role<Account>
-{
-    default void transfer(final Double amount, final Account_Destination destination)
-    {
-        if (unwrap() == destination.unwrap())
-        {
-            throw new IllegalArgumentException("Source and destination can't be the same.");
-        }
-
-        unwrap().withdraw(amount);
-        destination.receive(amount);
-    }
-}
-```
-
-[Account_Destination](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/Account_Destination.java):
-
-```java
-interface Account_Destination extends Role<Account>
-{
-    default void receive(final Double amount)
-    {
-        unwrap().deposit(amount);
-    }
-}
-```
-
-The following is a particular multirole wrapper interface for objects that will wrap an entity of type Account; 
-as can be seen, it extends Multirole (to access the assignRole() method) and also all the role interfaces that
-correspond to all the possible roles that might be played.
-It also features a static method called wrap(...) for the actual wrapping performed inside a context. The wrapping is done by means of an object whose type is an anonymous inner class that implements the multirole interface;
-the implementation of the unwrap() method will return the wrapped target object (since Java 8, we can use a lambda expression to achieve this):
+`Account_Multirole` extends both role interfaces. Its `wrap(...)` method returns the wrapper as a generic
+`Role<Account>`, while the lambda is explicitly cast to `Account_Multirole` so its runtime object implements the
+specific roles that can later be assigned:
 
 [Account_Multirole](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/Account_Multirole.java):
 
 ```java
 interface Account_Multirole
-    extends Multirole<Account>, Account_Source, Account_Destination
+    extends Account_Source, Account_Destination
 {
-    static Multirole<Account> wrap(final Account account)
+    static Role<Account> wrap(final Account account)
     {
         return (Account_Multirole) () -> account;
     }
 }
 ```
 
-Notice the difference between the actual object type (Account_Multirole) and the returned type (Multirole<Account>):
- the idea is to not expose initially all possible behavior, but upon role assignment (done in a certain scenario) just
-expose the behavior that corresponds to the chosen role.
+The actual wrapper type is `Account_Multirole`, but `wrap(...)` exposes it as `Role<Account>`. The use case can
+therefore hold a generic wrapper and request only the role type it needs at each point.
 
 The use case object gathers the participating objects, assigns the necessary roles to them 
 and then kicks off the execution:
@@ -151,23 +118,21 @@ and then kicks off the execution:
 ```java
 public class MoneyTransferUseCase
 {
-    private final Multirole<Account> wSource;
-    private final Multirole<Account> wDestination;
+    private final Account_Source source;
+    private final Account_Destination destination;
+    private Role<Account> temp;
 
-    public MoneyTransferUseCase(Account source, Account destination)
+    public MoneyTransferUseCase(Account source, Account destination, Account temp)
     {
-        wSource      = wrap(source);
-        wDestination = wrap(destination);
+        this.source = wrap(source).assignRole(Account_Source.class);
+        this.destination = wrap(destination).assignRole(Account_Destination.class);
+        this.temp = temp == null ? null : wrap(temp);
     }
 
     public void transferFromSourceToDestination(final Double amount)
     {
-        //--- Use case roles setup:
-        var rSource      = wSource.assignRole(Account_Source.class);
-        var rDestination = wDestination.assignRole(Account_Destination.class);
-
         //--- Interaction:
-        rSource.transfer(amount, rDestination);
+        source.transfer(amount, destination);
     }
 }
 ```
@@ -175,7 +140,7 @@ public class MoneyTransferUseCase
 Notice how a particular role is selected using the ".assignRole()" method:
 
 ```java
-    var rSource = wSource.assignRole(Account_Source.class);
+    this.source = wrap(source).assignRole(Account_Source.class);
 ```
 
 Also see [MoneyTransferUseCaseTest#testIdentity](https://github.com/alexbalmus/euw/blob/main/src/test/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/MoneyTransferUseCaseTest.java#L51)
@@ -186,10 +151,12 @@ with the underlying entity to create the synergy that mimics the idea of an obje
 
 ```java
     //--- Interaction:
-    rSource.transfer(amount, rDestination);
+    source.transfer(amount, destination);
 ```
 
-Also see [MultiroleMoneyTransferUseCase](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/MultiroleMoneyTransferUseCase.java) for an example of how the same wrapper can play different roles.
+The same generic wrapper can be assigned different roles in multiple steps of the temporary-account transfer:
+it is assigned `Account_Destination` for the first transfer, then `Account_Source` for the second.
+The example's use case is [`MoneyTransferUseCase`](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/examples/bankaccounts/usecases/moneytransfer/MoneyTransferUseCase.java).
 
 
 References:

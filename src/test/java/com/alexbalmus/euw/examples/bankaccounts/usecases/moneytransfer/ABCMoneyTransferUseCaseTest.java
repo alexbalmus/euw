@@ -15,7 +15,7 @@ public class ABCMoneyTransferUseCaseTest
         var intermediary = new Account(2L, 0.0);
         var destination = new Account(3L, 200.0);
 
-        var abcMoneyTransferUseCase = new MultiroleMoneyTransferUseCase(source, destination, intermediary);
+        var abcMoneyTransferUseCase = new MoneyTransferUseCase(source, destination, intermediary);
 
         abcMoneyTransferUseCase.transferFromSourceToDestinationViaTemporary(50.0);
 
