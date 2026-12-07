@@ -51,13 +51,6 @@ which would return a reference to the target (role playing) object (entity):
 
 [Role](https://github.com/alexbalmus/euw/blob/main/src/main/java/com/alexbalmus/euw/common/Role.java):
 
-```java
-public interface Role<E>
-{
-    E unwrap();
-}
-```
-
 `Role` is extended by role interfaces with default methods that contribute behavior. It also provides
 `assignRole()`, which casts the wrapper to the requested role and reports an invalid role assignment with an
 `IllegalStateException`:
