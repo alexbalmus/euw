@@ -2,12 +2,11 @@ package com.alexbalmus.euw.examples.bankaccounts.usecases.moneytransfer;
 
 import static com.alexbalmus.euw.examples.bankaccounts.usecases.moneytransfer.Account_Multirole.wrap;
 
-import org.apache.commons.lang3.Validate;
+import java.util.Objects;
 
 import com.alexbalmus.euw.common.Role;
 import com.alexbalmus.euw.examples.bankaccounts.entities.Account;
 
-import java.util.Objects;
 
 public class MoneyTransferUseCase
 {
@@ -34,7 +33,7 @@ public class MoneyTransferUseCase
     public void transferFromSourceToDestination(final Double amount)
     {
         //--- Interaction:
-        transferMoney(source, destination, amount);
+        source.transfer(amount, destination);
     }
 
     /**
@@ -43,39 +42,12 @@ public class MoneyTransferUseCase
      */
     public void transferFromSourceToDestinationViaTemporary(final Double amount)
     {
-        Objects.requireNonNull(this.temp, "Temporary account must be provided for this use case.");
+        Objects.requireNonNull(temp, "Temporary account must be provided for this use case.");
 
-        transferMoney(
-            source,
-            temp.assignRole(Account_Destination.class),
-            amount);
+        var tempDestination = temp.assignRole(Account_Destination.class);
+        source.transfer(amount, tempDestination);
 
-        transferMoney(
-            temp.assignRole(Account_Source.class),
-            destination,
-            amount);
-    }
-
-    /**
-     * The parametrized use case method that performs the setup of necessary roles and kicks off the interaction
-     *
-     * @param source the source wrapper
-     * @param destination the destination wrapper
-     * @param amount the amount to transfer
-     */
-    private void transferMoney(
-        final Account_Source source,
-        final Account_Destination destination,
-        final Double amount)
-    {
-        Objects.requireNonNull(source, "Source account must be provided.");
-        Objects.requireNonNull(destination, "Destination account must be provided.");
-        Objects.requireNonNull(amount, "Amount must be provided.");
-
-        Validate.isTrue(source != destination,
-            "Source and destination can't be the same.");
-
-        //--- Interaction:
-        source.transfer(amount, destination);
+        var tempSource = tempDestination.assignRole(Account_Source.class);
+        tempSource.transfer(amount, destination);
     }
 }

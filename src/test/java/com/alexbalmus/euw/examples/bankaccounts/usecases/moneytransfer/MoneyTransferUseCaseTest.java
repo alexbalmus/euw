@@ -31,8 +31,7 @@ public class MoneyTransferUseCaseTest
     public void testExecuteInsufficientFunds()
     {
         var source = new Account(1L, 20.0);
-
-        var destination = new Account(1L, 200.0);
+        var destination = new Account(2L, 200.0);
 
         var moneyTransferUseCase = new MoneyTransferUseCase(source, destination);
 
